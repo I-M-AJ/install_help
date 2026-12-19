@@ -159,11 +159,67 @@ echo 'export PATH="$HOME/.local/opt/oss-cad-suite/bin:$PATH"' >> ~/.bashrc
 echo 'export UVM_HOME="$HOME/.local/opt/uvm-verilator/src"' >> ~/.bashrc
 source ~/.bashrc
 
-# 6.4 Example UVM SystemVerilog compile & run command:
-# verilator --binary -j 0 --timing -Wno-fatal --top-module tb_top \
-#   +incdir+$UVM_HOME +define+UVM_NO_DPI \
-#   $UVM_HOME/uvm_pkg.sv your_uvm_tb.sv
-# ./obj_dir/Vtb_top +UVM_TESTNAME=your_test
+# 6.4 How to Compile & Run a UVM SystemVerilog Testbench (with Z3 + Surfer)
+# Example minimal UVM testbench (save as uvm_test.sv):
+cat << 'EOF' > /tmp/uvm_test.sv
+`include "uvm_macros.svh"
+import uvm_pkg::*;
+
+class my_item extends uvm_sequence_item;
+  rand bit [7:0] addr;
+  rand bit [7:0] data;
+  constraint c_addr { addr inside {[8'h10:8'h1F]}; }
+  constraint c_data { data == (addr ^ 8'hA5); }
+  `uvm_object_utils_begin(my_item)
+    `uvm_field_int(addr, UVM_ALL_ON)
+    `uvm_field_int(data, UVM_ALL_ON)
+  `uvm_object_utils_end
+  function new(string name = "my_item"); super.new(name); endfunction
+endclass
+
+class my_test extends uvm_test;
+  `uvm_component_utils(my_test)
+  function new(string name = "my_test", uvm_component parent = null);
+    super.new(name, parent);
+  endfunction
+  task run_phase(uvm_phase phase);
+    my_item item;
+    phase.raise_objection(this);
+    item = my_item::type_id::create("item");
+    if (!item.randomize()) `uvm_fatal("RAND", "Randomization failed")
+    `uvm_info("MY_TEST", $sformatf("addr=0x%02x data=0x%02x", item.addr, item.data), UVM_LOW)
+    #10;
+    phase.drop_objection(this);
+  endtask
+endclass
+
+module tb_top;
+  initial begin
+    $dumpfile("dump.fst");
+    $dumpvars(0, tb_top);
+    run_test("my_test");
+  end
+endmodule
+EOF
+
+# Compile with Verilator (supports timing/coroutines, UVM, Z3 constraints & FST waves):
+verilator --binary -j 0 --timing --trace-fst -Wno-fatal --top-module tb_top \
+  +incdir+$UVM_HOME +define+UVM_NO_DPI \
+  $UVM_HOME/uvm_pkg.sv /tmp/uvm_test.sv
+
+# Run simulation:
+./obj_dir/Vtb_top +UVM_TESTNAME=my_test +UVM_VERBOSITY=UVM_MEDIUM +UVM_NO_RELNOTES
+
+# View generated waveform in Surfer:
+surfer dump.fst
+
+# Useful UVM / Verilator flags:
+#   --trace-fst / --trace   : Dump FST (compact, fast) or VCD waveforms
+#   -j 0                    : Use all CPU cores for Verilator C++ compilation
+#   +UVM_TESTNAME=<name>    : Select which uvm_test class to run at runtime
+#   +UVM_VERBOSITY=<level>  : UVM_NONE, UVM_LOW, UVM_MEDIUM, UVM_HIGH, UVM_DEBUG
+#   +UVM_NO_RELNOTES        : Suppress Accellera UVM banner
+#   +verilator+rand+reset+2 : Randomize uninitialized regs (optional)
 
 # 6.5 Surfer Waveform Viewer (prebuilt Linux binary v0.7.0)
 curl -fL -o /tmp/surfer.zip "https://gitlab.com/api/v4/projects/42073614/packages/generic/surfer/v0.7.0/surfer_linux_v0.7.0.zip"
@@ -182,7 +238,7 @@ rm -f /tmp/surfer.zip
 python3 -m venv ~/ai-ml-env
 ~/ai-ml-env/bin/pip install --upgrade pip
 
-# PyTorch (CPU build — swap URL for CUDA if using an NVIDIA GPU with drivers)
+# PyTorch (CPU build — for NVIDIA GTX 1050 / Pascal GPU, see Section 10 for cu126)
 ~/ai-ml-env/bin/pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu
 
 # TensorFlow, RL (Gymnasium + SB3), MuJoCo, Data Science, OpenCV & Jupyter
@@ -198,21 +254,48 @@ python3 -m venv ~/ai-ml-env
 # jupyter notebook   (or: jupyter lab)
 
 --------------------------------------------------------------------------------
-8. ENGINEAI T800 ROBOTICS SIMULATION
+8. DOCKER ENGINE & DOCKER COMPOSE (LINUX MINT 22.x / UBUNTU 24.04 NOBLE)
 --------------------------------------------------------------------------------
-# 8.1 Install Docker Engine + Docker Compose on Linux Mint 22.3 (Ubuntu Noble)
+# 8.1 Add Docker's official GPG key & APT repository (use UBUNTU_CODENAME!)
 sudo apt update
 sudo apt install -y ca-certificates curl
 sudo install -m 0755 -d /etc/apt/keyrings
 sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
 sudo chmod a+r /etc/apt/keyrings/docker.asc
+
 echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo ${UBUNTU_CODENAME}) stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+
+# 8.2 Install Docker Engine, CLI, Buildx & Compose v2 plugin
 sudo apt update
 sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-sudo usermod -aG docker "$USER"
-# Log out and log back in (or run: newgrp docker)
 
-# 8.2 Forked & Cloned T800 Simulation Repositories (under I-M-AJ)
+# 8.3 Enable & start the Docker service at boot
+sudo systemctl enable --now docker
+sudo systemctl status docker --no-pager
+
+# 8.4 Allow running Docker without sudo (and activate immediately)
+sudo usermod -aG docker "$USER"
+newgrp docker
+# (Log out and back in once so all new terminals/GUI apps inherit the docker group)
+
+# 8.5 Verify Docker & Docker Compose
+docker version
+docker compose version
+docker run --rm hello-world
+
+# 8.6 Common Docker commands
+#   docker ps                  : List running containers
+#   docker ps -a               : List all containers (including stopped)
+#   docker images              : List downloaded images
+#   docker compose up -d       : Start services in background
+#   docker compose logs -f     : Follow container logs (Ctrl+C to exit)
+#   docker compose down        : Stop and remove containers
+#   docker system prune        : Clean unused stopped containers/networks/cache
+
+--------------------------------------------------------------------------------
+9. ENGINEAI T800 ROBOTICS SIMULATION
+--------------------------------------------------------------------------------
+# 9.1 Forked & Cloned T800 Simulation Repositories (under I-M-AJ)
 #   - https://github.com/I-M-AJ/engineai_robot_simulation_runtime
 #   - https://github.com/I-M-AJ/engineai_robotics_description
 #   - https://github.com/I-M-AJ/engineai_ros2_workspace
@@ -221,16 +304,76 @@ git clone https://github.com/I-M-AJ/engineai_robot_simulation_runtime.git
 git clone https://github.com/I-M-AJ/engineai_robotics_description.git
 git clone https://github.com/I-M-AJ/engineai_ros2_workspace.git
 
-# 8.3 Run full T800 Simulation (MuJoCo + Motion Control + Virtual Gamepad)
-cd ~/T800_sim/engineai_robot_simulation_runtime
-./init.sh          # Pulls official GHCR simulation image (pm01, t800, t800pro)
-./run.sh t800      # Starts T800 simulation (or: ./run.sh t800pro)
-# Stop with: ./stop.sh
+# 9.2 Run Full T800 Simulation (MuJoCo + Motion Control + Virtual Gamepad)
+# Prerequisite: Docker Engine + Compose v2 active (Section 8) + x11-xserver-utils
+sudo apt install -y x11-xserver-utils
+xhost +local:docker            # Allow Docker containers to open GUI windows
 
-# 8.4 Quick Standalone MuJoCo Viewer (no Docker required!)
+cd ~/T800_sim/engineai_robot_simulation_runtime
+./init.sh                      # One-time setup: pulls GHCR image (pm01, t800, t800pro)
+                               # Answer 'n' for NVIDIA GPU unless NVIDIA Container Toolkit is configured
+./run.sh t800                  # Start T800 simulation (or: ./run.sh t800pro)
+
+# Operate the robot in the Virtual Gamepad window:
+#   1. Confirm Target IP = 127.0.0.1 and Port = 17667
+#   2. Check "Enable" to start sending TCP control commands
+#   3. Use on-screen controls and watch the robot move in MuJoCo
+
+# Check status, inspect logs, enter a container, or stop simulation:
+docker compose ps
+docker compose logs -f         # Ctrl+C to stop watching logs
+./enter.sh mujoco              # Open a shell inside the mujoco container
+./stop.sh                      # Stop and remove running simulation containers
+
+# 9.3 Quick Standalone MuJoCo Model Viewer (No Docker Required)
 source ~/ai-ml-env/bin/activate
 python -m mujoco.viewer --mjcf=$HOME/T800_sim/engineai_robotics_description/t800_parallel/parallel_tendon.xml
 
 # Note: For Isaac Lab RL training (engineai-robotics/engineai_rl_lab), an
 # NVIDIA RTX GPU with proprietary NVIDIA drivers & Isaac Sim 5.1 is required.
+
+--------------------------------------------------------------------------------
+10. NVIDIA GPU DRIVER (580) + CUDA 12 + PYTORCH GPU (GTX 1050 / PASCAL sm_61)
+--------------------------------------------------------------------------------
+# Verified on: NVIDIA GeForce GTX 1050 Mobile (4 GB, GP107M, Pascal sm_61)
+#              Driver 580.196.07 | CUDA Toolkit 12.0 (V12.0.140)
+#
+# IMPORTANT FOR PASCAL (GTX 10-series / sm_61):
+#   - Use nvidia-driver-580 (proprietary). Do NOT install nvidia-driver-470
+#     (legacy CUDA 11, incompatible with newer kernels) or 590+ / -open
+#     drivers (dropped Pascal support).
+#   - Use CUDA 12.x (do NOT install CUDA 13+, which dropped sm_61).
+
+# 10.1 Check GPU detection
+lspci -nnk | grep -A 3 -i nvidia
+
+# 10.2 Install NVIDIA Driver 580 and reboot
+sudo apt update
+sudo apt install -y nvidia-driver-580
+sudo reboot
+
+# 10.3 Verify driver after reboot
+nvidia-smi
+
+# 10.4 Install CUDA 12 Toolkit (nvcc)
+sudo apt update
+sudo apt install -y nvidia-cuda-toolkit
+nvcc --version
+
+# 10.5 Enable GTX 1050 GPU acceleration in PyTorch (~/ai-ml-env)
+# Note: PyTorch 2.8+ / cu128 dropped Pascal (sm_61); torch==2.7.1 + cu126 is
+# the recommended GPU-accelerated build for GTX 1050.
+~/ai-ml-env/bin/pip install --force-reinstall \
+    torch==2.7.1 torchvision==0.22.1 torchaudio==2.7.1 \
+    --index-url https://download.pytorch.org/whl/cu126
+
+# Verify PyTorch CUDA on GTX 1050:
+~/ai-ml-env/bin/python -c "import torch; print(torch.__version__, 'CUDA:', torch.cuda.is_available(), torch.cuda.get_device_name(0) if torch.cuda.is_available() else '')"
+
+# 10.6 (Optional) NVIDIA Container Toolkit for GPU access inside Docker
+# curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey | sudo gpg --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
+# curl -s -L https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list | sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g' | sudo tee /etc/apt/sources.list.d/nvidia-container-toolkit.list
+# sudo apt update && sudo apt install -y nvidia-container-toolkit
+# sudo nvidia-ctk runtime configure --runtime=docker
+# sudo systemctl restart docker
 ================================================================================
