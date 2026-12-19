@@ -1,0 +1,236 @@
+================================================================================
+  FRESH LINUX MINT 22.x (UBUNTU 24.04 NOBLE) FULL DEV ENVIRONMENT SETUP GUIDE
+================================================================================
+Target OS : Linux Mint 22.3 (Zena) — Ubuntu 24.04 LTS (Noble) base
+GitHub    : https://github.com/I-M-AJ
+Note      : On Linux Mint, /etc/os-release has VERSION_CODENAME=zena and
+            UBUNTU_CODENAME=noble. Always use UBUNTU_CODENAME when adding
+            Ubuntu-based APT repositories (ROS 2, Docker, etc.).
+
+--------------------------------------------------------------------------------
+0. BASE TOOLS & GITHUB CLI
+--------------------------------------------------------------------------------
+sudo apt update
+sudo apt install -y curl wget git unzip build-essential cmake pkg-config \
+    libssl-dev python3-venv python3-pip x11-xserver-utils ca-certificates
+
+# GitHub CLI (gh)
+sudo apt install -y gh
+gh auth login
+
+--------------------------------------------------------------------------------
+1. ROS 2 JAZZY JALISCO (LTS — Supported through May 2029)
+--------------------------------------------------------------------------------
+# 1.1 Ensure UTF-8 locale
+locale
+sudo apt install -y locales
+sudo locale-gen en_US en_US.UTF-8
+sudo update-locale LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8
+export LANG=en_US.UTF-8
+
+# 1.2 Add ROS 2 APT repository (Linux Mint already enables Ubuntu universe)
+export ROS_APT_SOURCE_VERSION=$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/ros-infrastructure/ros-apt-source/releases/latest | awk -F/ '{print $NF}')
+curl -L -o /tmp/ros2-apt-source.deb "https://github.com/ros-infrastructure/ros-apt-source/releases/download/${ROS_APT_SOURCE_VERSION}/ros2-apt-source_${ROS_APT_SOURCE_VERSION}.$(. /etc/os-release && echo ${UBUNTU_CODENAME:-${VERSION_CODENAME}})_all.deb"
+sudo dpkg -i /tmp/ros2-apt-source.deb
+rm /tmp/ros2-apt-source.deb
+
+# 1.3 Install ROS 2 Jazzy Desktop + Dev Tools
+sudo apt update && sudo apt upgrade -y
+sudo apt install -y ros-jazzy-desktop ros-dev-tools
+
+# 1.4 Auto-source ROS 2 in ~/.bashrc
+echo 'source /opt/ros/jazzy/setup.bash' >> ~/.bashrc
+source ~/.bashrc
+
+# 1.5 Verify (in two terminals)
+# Terminal 1: ros2 run demo_nodes_cpp talker
+# Terminal 2: ros2 run demo_nodes_py listener
+
+--------------------------------------------------------------------------------
+2. VS CODE + EXTENSIONS + PYLANCE PERFORMANCE FIX
+--------------------------------------------------------------------------------
+# Upgrade ONLY VS Code (once Microsoft APT repo is added):
+sudo apt update && sudo apt install --only-upgrade code
+
+# Recommended VS Code extensions:
+code --install-extension ms-python.python \
+     --install-extension ms-python.vscode-pylance \
+     --install-extension ms-toolsai.jupyter \
+     --install-extension ms-vscode.cpptools-extension-pack \
+     --install-extension ms-vscode.cmake-tools \
+     --install-extension rheller.alive \
+     --install-extension scalameta.metals
+
+# Fix Pylance "too many files" warning in ~/.config/Code/User/settings.json:
+# Add "python.analysis.exclude" and "files.watcherExclude" for large non-project
+# directories (VIVADO, Questasim, .local, .cache, .cargo, .rustup, ai-ml-env,
+# quicklisp, Android, build, install, log, target, node_modules, .venv).
+# Tip: Always open a specific project folder rather than your entire home dir.
+
+--------------------------------------------------------------------------------
+3. ANDROID STUDIO (USER-LOCAL INSTALL — NO SUDO NEEDED FOR SELF-UPDATES)
+--------------------------------------------------------------------------------
+# 3.1 Install required 32-bit libraries (if not already present)
+sudo apt install -y libc6:i386 libncurses6:i386 libstdc++6:i386 lib32z1 libbz2-1.0:i386
+
+# 3.2 Extract downloaded tarball into ~/.local/opt/android-studio
+mkdir -p ~/.local/opt ~/.local/bin ~/.local/share/applications
+tar -xzf ~/Downloads/android-studio-*.tar.gz -C ~/.local/opt
+ln -sf ~/.local/opt/android-studio/bin/studio ~/.local/bin/android-studio
+
+# 3.3 Create desktop launcher (~/.local/share/applications/android-studio.desktop)
+cat << 'EOF' > ~/.local/share/applications/android-studio.desktop
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Android Studio
+Comment=The Official IDE for Android
+Icon=/home/ajay/.local/opt/android-studio/bin/studio.svg
+Exec="/home/ajay/.local/opt/android-studio/bin/studio" %f
+Categories=Development;IDE;
+Terminal=false
+StartupWMClass=jetbrains-studio
+StartupNotify=true
+EOF
+update-desktop-database ~/.local/share/applications
+
+# Launch with: android-studio
+
+--------------------------------------------------------------------------------
+4. COMMON LISP (SBCL + QUICKLISP + ALIVE FOR VS CODE)
+--------------------------------------------------------------------------------
+# 4.1 Install latest official SBCL x86-64 binary (update version as needed)
+SBCL_VER=2.6.11
+curl -fL -o /tmp/sbcl.tar.bz2 "https://sourceforge.net/projects/sbcl/files/sbcl/${SBCL_VER}/sbcl-${SBCL_VER}-x86-64-linux-binary.tar.bz2/download"
+tar -xjf /tmp/sbcl.tar.bz2 -C /tmp
+(cd /tmp/sbcl-${SBCL_VER}-x86-64-linux && sh install.sh --prefix="$HOME/.local/opt/sbcl")
+ln -sf ~/.local/opt/sbcl/bin/sbcl ~/.local/bin/sbcl
+rm -rf /tmp/sbcl.tar.bz2 /tmp/sbcl-${SBCL_VER}-x86-64-linux
+
+# Optional REPL history wrapper:
+# sudo apt install -y rlwrap    # then run: rlwrap sbcl
+
+# 4.2 Install Quicklisp + Alive LSP dependencies
+curl -fL -o /tmp/quicklisp.lisp https://beta.quicklisp.org/quicklisp.lisp
+sbcl --non-interactive --load /tmp/quicklisp.lisp \
+  --eval '(quicklisp-quickstart:install)' \
+  --eval '(ql-util:without-prompting (ql:add-to-init-file))' \
+  --eval '(ql:quickload (quote ("bordeaux-threads" "usocket" "cl-json" "flexi-streams")))'
+rm -f /tmp/quicklisp.lisp
+
+# In VS Code: open a .lisp file -> Ctrl+Shift+P -> "Alive: Start REPL And Attach"
+
+--------------------------------------------------------------------------------
+5. CHISEL HARDWARE CONSTRUCTION LANGUAGE (JDK + SCALA / SBT / SCALA-CLI)
+--------------------------------------------------------------------------------
+# 5.1 Install OpenJDK 21
+sudo apt install -y openjdk-21-jdk
+
+# 5.2 Install Coursier (installs cs, scala, scalac, scala-cli, sbt, scalafmt)
+curl -fL "https://github.com/coursier/launchers/raw/master/cs-x86_64-pc-linux.gz" | gzip -d > /tmp/cs
+chmod +x /tmp/cs
+/tmp/cs setup --yes
+rm -f /tmp/cs
+
+echo 'export PATH="$HOME/.local/share/coursier/bin:$PATH"' >> ~/.bashrc
+source ~/.bashrc
+
+# 5.3 Quick test with official Chisel single-file example
+# curl -O -L https://github.com/chipsalliance/chisel/releases/latest/download/chisel-example.scala
+# scala-cli chisel-example.scala
+
+--------------------------------------------------------------------------------
+6. VERILATOR (SYSTEMVERILOG UVM + Z3) & SURFER WAVEFORM VIEWER
+--------------------------------------------------------------------------------
+# 6.1 OSS CAD Suite (latest Verilator 5.055+ with UVM support + Z3 SMT solver
+#     + Yosys + Icarus Verilog + Verible — does NOT shadow system python3)
+OSS_TAG=$(gh release view --repo YosysHQ/oss-cad-suite-build --json tagName --jq .tagName)
+OSS_DATE=$(echo "$OSS_TAG" | tr -d '-')
+curl -fL -o /tmp/oss-cad-suite.tgz "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/${OSS_TAG}/oss-cad-suite-linux-x64-${OSS_DATE}.tgz"
+mkdir -p ~/.local/opt
+tar -xzf /tmp/oss-cad-suite.tgz -C ~/.local/opt
+rm -f /tmp/oss-cad-suite.tgz
+
+# 6.2 Clone Accellera / CHIPS Alliance UVM library for Verilator
+git clone --depth 1 https://github.com/chipsalliance/uvm-verilator.git ~/.local/opt/uvm-verilator
+
+# 6.3 Add Verilator/Z3 and UVM_HOME to ~/.bashrc
+echo 'export PATH="$HOME/.local/opt/oss-cad-suite/bin:$PATH"' >> ~/.bashrc
+echo 'export UVM_HOME="$HOME/.local/opt/uvm-verilator/src"' >> ~/.bashrc
+source ~/.bashrc
+
+# 6.4 Example UVM SystemVerilog compile & run command:
+# verilator --binary -j 0 --timing -Wno-fatal --top-module tb_top \
+#   +incdir+$UVM_HOME +define+UVM_NO_DPI \
+#   $UVM_HOME/uvm_pkg.sv your_uvm_tb.sv
+# ./obj_dir/Vtb_top +UVM_TESTNAME=your_test
+
+# 6.5 Surfer Waveform Viewer (prebuilt Linux binary v0.7.0)
+curl -fL -o /tmp/surfer.zip "https://gitlab.com/api/v4/projects/42073614/packages/generic/surfer/v0.7.0/surfer_linux_v0.7.0.zip"
+mkdir -p ~/.local/opt/surfer
+unzip -o /tmp/surfer.zip -d ~/.local/opt/surfer
+ln -sf ~/.local/opt/surfer/surfer ~/.local/bin/surfer
+ln -sf ~/.local/opt/surfer/surver ~/.local/bin/surver
+rm -f /tmp/surfer.zip
+
+# Run with: surfer path/to/waveform.vcd (or .fst / .ghw)
+
+--------------------------------------------------------------------------------
+7. PYTHON 3.12 AI/ML, REINFORCEMENT LEARNING & JUPYTER NOTEBOOK
+--------------------------------------------------------------------------------
+# Uses Ubuntu 24.04's Python 3.12 in an isolated venv (keeps ROS 2 clean!)
+python3 -m venv ~/ai-ml-env
+~/ai-ml-env/bin/pip install --upgrade pip
+
+# PyTorch (CPU build — swap URL for CUDA if using an NVIDIA GPU with drivers)
+~/ai-ml-env/bin/pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu
+
+# TensorFlow, RL (Gymnasium + SB3), MuJoCo, Data Science, OpenCV & Jupyter
+~/ai-ml-env/bin/pip install tensorflow "gymnasium[classic-control]" \
+    stable-baselines3 tensorboard mujoco matplotlib seaborn scipy pandas \
+    scikit-learn opencv-python tqdm jupyter jupyterlab notebook ipykernel ipywidgets
+
+# Register kernel for Jupyter & VS Code Notebooks
+~/ai-ml-env/bin/python -m ipykernel install --user --name ai-ml --display-name "Python 3.12 (AI/ML)"
+
+# Usage:
+# source ~/ai-ml-env/bin/activate
+# jupyter notebook   (or: jupyter lab)
+
+--------------------------------------------------------------------------------
+8. ENGINEAI T800 ROBOTICS SIMULATION
+--------------------------------------------------------------------------------
+# 8.1 Install Docker Engine + Docker Compose on Linux Mint 22.3 (Ubuntu Noble)
+sudo apt update
+sudo apt install -y ca-certificates curl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo ${UBUNTU_CODENAME}) stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+sudo apt update
+sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo usermod -aG docker "$USER"
+# Log out and log back in (or run: newgrp docker)
+
+# 8.2 Forked & Cloned T800 Simulation Repositories (under I-M-AJ)
+#   - https://github.com/I-M-AJ/engineai_robot_simulation_runtime
+#   - https://github.com/I-M-AJ/engineai_robotics_description
+#   - https://github.com/I-M-AJ/engineai_ros2_workspace
+mkdir -p ~/T800_sim && cd ~/T800_sim
+git clone https://github.com/I-M-AJ/engineai_robot_simulation_runtime.git
+git clone https://github.com/I-M-AJ/engineai_robotics_description.git
+git clone https://github.com/I-M-AJ/engineai_ros2_workspace.git
+
+# 8.3 Run full T800 Simulation (MuJoCo + Motion Control + Virtual Gamepad)
+cd ~/T800_sim/engineai_robot_simulation_runtime
+./init.sh          # Pulls official GHCR simulation image (pm01, t800, t800pro)
+./run.sh t800      # Starts T800 simulation (or: ./run.sh t800pro)
+# Stop with: ./stop.sh
+
+# 8.4 Quick Standalone MuJoCo Viewer (no Docker required!)
+source ~/ai-ml-env/bin/activate
+python -m mujoco.viewer --mjcf=$HOME/T800_sim/engineai_robotics_description/t800_parallel/parallel_tendon.xml
+
+# Note: For Isaac Lab RL training (engineai-robotics/engineai_rl_lab), an
+# NVIDIA RTX GPU with proprietary NVIDIA drivers & Isaac Sim 5.1 is required.
+================================================================================
