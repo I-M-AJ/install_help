@@ -213,13 +213,21 @@ instead of overwriting one):
                    (nnimap-server-port 993)
                    (nnimap-stream ssl)))
 
-Restart Emacs, press Alt+x, type gnus, and press Enter. When prompted, use your
-Gmail address and Google App Password. This is a separate IMAP entry from the
-SMTP entry; Emacs may offer to save it in the encrypted authinfo file.
+Restart Emacs, press Alt+x, type gnus, and press Enter. When prompted for the
+IMAP password, use the same Google App Password used for sending, not your
+regular Google password. This is a separate IMAP entry from the SMTP entry;
+Emacs may offer to save it in the encrypted authinfo file. If GPG asks for a
+passphrase, use the separate passphrase chosen to protect that file.
 
 In the Gnus group list, press uppercase L to show all groups, including Inbox.
 Move to the desired group and press Enter, or press C-u then Enter to include
 messages already read. In the message list, select a message and press Enter to
-read it; press q to leave the message list. Gnus may update read/unread status
-on Gmail. If IMAP login fails, check Gmail's IMAP access and your Google
-account security settings.
+read it.
+
+* Press q in the message list to return to the group list; press uppercase L
+  there to show all groups again.
+* Press q in the group list to quit Gnus.
+* To quit Emacs, press Ctrl+x followed by Ctrl+c (C-x C-c).
+
+Gnus may update read/unread status on Gmail. If IMAP login fails, check Gmail's
+IMAP access and your Google account security settings.
