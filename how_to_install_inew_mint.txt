@@ -59,7 +59,9 @@ code --install-extension ms-python.python \
      --install-extension ms-vscode.cpptools-extension-pack \
      --install-extension ms-vscode.cmake-tools \
      --install-extension rheller.alive \
-     --install-extension scalameta.metals
+     --install-extension scalameta.metals \
+     --install-extension rust-lang.rust-analyzer \
+     --install-extension vscjava.vscode-java-pack
 
 # Fix Pylance "too many files" warning in ~/.config/Code/User/settings.json:
 # Add "python.analysis.exclude" and "files.watcherExclude" for large non-project
@@ -376,4 +378,46 @@ nvcc --version
 # sudo apt update && sudo apt install -y nvidia-container-toolkit
 # sudo nvidia-ctk runtime configure --runtime=docker
 # sudo systemctl restart docker
+
+--------------------------------------------------------------------------------
+11. RUST, JAVASCRIPT (NODE.JS LTS) & JAVA (OPENJDK 21)
+--------------------------------------------------------------------------------
+# 11.1 Rust (via rustup — includes rustc, cargo, clippy, rustfmt)
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+source "$HOME/.cargo/env"
+rustc --version && cargo --version
+
+# 11.2 JavaScript / Node.js LTS (user-local, overrides Ubuntu's older node v18)
+NODE_VER=$(curl -fsSL https://nodejs.org/dist/index.json | python3 -c "import sys,json; d=json.load(sys.stdin); print([x['version'] for x in d if x.get('lts')][0])")
+curl -fL -o /tmp/node.tar.xz "https://nodejs.org/dist/${NODE_VER}/node-${NODE_VER}-linux-x64.tar.xz"
+mkdir -p ~/.local/opt ~/.local/bin
+rm -rf ~/.local/opt/node
+tar -xJf /tmp/node.tar.xz -C ~/.local/opt
+mv ~/.local/opt/node-${NODE_VER}-linux-x64 ~/.local/opt/node
+rm -f /tmp/node.tar.xz
+ln -sf ~/.local/opt/node/bin/node ~/.local/bin/node
+ln -sf ~/.local/opt/node/bin/npm ~/.local/bin/npm
+ln -sf ~/.local/opt/node/bin/npx ~/.local/bin/npx
+echo 'export PATH="$HOME/.local/opt/node/bin:$PATH"' >> ~/.bashrc
+source ~/.bashrc
+node -v && npm -v && npx -v
+
+# 11.3 Java (OpenJDK 21)
+sudo apt install -y openjdk-21-jdk
+java -version && javac -version
+
+# 11.4 VS Code Extensions for Rust & Java (JS/TS is built-in)
+code --install-extension rust-lang.rust-analyzer --install-extension vscjava.vscode-java-pack
+
+--------------------------------------------------------------------------------
+12. DUAL-BOOT NOTES (LINUX MINT + WINDOWS ON MSI LAPTOPS)
+--------------------------------------------------------------------------------
+# - If GRUB shows "error: no such device: <Windows-EFI-UUID>" after a warm
+#   reboot: enter MSI BIOS (Delete) -> Boot -> set Fast Boot = Disabled -> F10.
+#   (Do NOT add raw 'ahci' to GRUB_PRELOAD_MODULES on UEFI systems.)
+# - Keep hardware clock synced between Mint and Windows (optional):
+#     timedatectl set-local-rtc 1 --adjust-system-clock
+# - One-shot boot straight into Windows from Mint via UEFI (check ID with efibootmgr):
+#     efibootmgr -v
+#     sudo efibootmgr -n 0003 && sudo reboot
 ================================================================================
