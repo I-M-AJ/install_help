@@ -200,11 +200,11 @@ in ~/.msmtprc. The SMTP entry in ~/.authinfo.gpg must match that account.
 Do not paste the App Password into any of these files.
 
 --------------------------------------------------------------------------------
-8. OPTIONAL: READ GMAIL IN EMACS USING GNUS
+8. READ GMAIL IN EMACS USING GNUS
 --------------------------------------------------------------------------------
-Sending does not automatically configure receiving. To enable Gmail reading in
-Emacs, add the following to ~/.emacs.d/init.el (merge it with any existing
-Gnus configuration instead of overwriting one):
+Gmail reading is configured on this machine. On a new installation, add the
+following to ~/.emacs.d/init.el (merge it with any existing Gnus configuration
+instead of overwriting one):
 
     (setq gnus-select-method
           '(nnimap "gmail"
@@ -218,7 +218,8 @@ Gmail address and Google App Password. This is a separate IMAP entry from the
 SMTP entry; Emacs may offer to save it in the encrypted authinfo file.
 
 In the Gnus group list, press uppercase L to show all groups, including Inbox.
-Move to the desired group and press Enter. In the message list, select a message
-and press Enter to read it; press q to leave the message list. Gnus may update
-read/unread status on Gmail. If IMAP login fails, check Gmail's IMAP access and
-your Google account security settings.
+Move to the desired group and press Enter, or press C-u then Enter to include
+messages already read. In the message list, select a message and press Enter to
+read it; press q to leave the message list. Gnus may update read/unread status
+on Gmail. If IMAP login fails, check Gmail's IMAP access and your Google
+account security settings.
