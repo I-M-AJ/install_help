@@ -3,8 +3,8 @@
 ================================================================================
 Account   : ajaydash@gmail.com
 Tested on : Linux Mint 22.3 and GNU Emacs 29.3
-Purpose   : Send mail from graphical Emacs or Emacs running inside a terminal.
-            This does not configure receiving mail or a standalone mail command.
+Purpose   : Send mail from graphical Emacs, terminal Emacs, or the terminal
+            mail command. Optional Gmail reading instructions are in section 8.
 
 --------------------------------------------------------------------------------
 1. INSTALL EMACS AND GPG
@@ -119,6 +119,106 @@ passphrase, and never put passwords in init.el.
   to save the password. Look behind Emacs for the GPG prompt.
 * No password prompt or another error: use C-x b, type *Messages*, and press
   Enter to see Emacs messages. Do not share passwords or private mail contents.
-* Terminal: emacs -nw runs Emacs in the terminal; it is not the same as
-  sending directly from a shell command. On a desktop, a GPG window may still
-  need attention.
+* Terminal: emacs -nw runs Emacs in the terminal; see section 7 for sending
+  directly with the shell's mail command.
+
+--------------------------------------------------------------------------------
+7. SEND FROM A NORMAL TERMINAL WITH THE mail COMMAND
+--------------------------------------------------------------------------------
+This is separate from Emacs's mail composer. The current machine has GNU
+Mailutils and msmtp configured to send through Gmail.
+
+To send a message:
+
+1. In a normal terminal, type (replace the address):
+
+       mail recipient@example.com
+
+2. At "Subject:", type a subject and press Enter.
+3. Type your message. On a line by itself, type a period and press Enter:
+
+       .
+
+4. If GPG asks, enter the separate passphrase protecting ~/.authinfo.gpg.
+   The prompt may be a window behind the terminal. The sender is Gmail.
+   Check for any error before assuming the message was accepted.
+
+To set this up again on a new machine:
+
+1. Complete sections 1-5 first, and save the working Gmail SMTP App Password
+   in the encrypted ~/.authinfo.gpg file when Emacs asks. The terminal setup
+   reads the SMTP entry from that same file; it does not store a second copy.
+2. Install the terminal mail client and SMTP transport:
+
+       sudo apt install --no-install-recommends mailutils msmtp-mta
+
+3. Create ~/.emacs.d/gmail-msmtp-password.el containing:
+
+       (require 'auth-source)
+
+       (let* ((auth-sources '("~/.authinfo.gpg"))
+              (entry (car (auth-source-search :host "smtp.gmail.com"
+                                              :port "587"
+                                              :user "ajaydash@gmail.com"
+                                              :require '(:secret)
+                                              :max 1)))
+              (secret (plist-get entry :secret))
+              (password (if (functionp secret) (funcall secret) secret)))
+         (unless (and (stringp password) (> (length password) 0))
+           (error "No Gmail SMTP password found in ~/.authinfo.gpg"))
+         (princ password))
+
+4. Create ~/.msmtprc containing:
+
+       defaults
+       auth on
+       tls on
+       tls_starttls on
+       tls_trust_file system
+
+       account gmail
+       host smtp.gmail.com
+       port 587
+       from ajaydash@gmail.com
+       user ajaydash@gmail.com
+       allow_from_override off
+       passwordeval emacs --batch -Q --load ~/.emacs.d/gmail-msmtp-password.el < /dev/null
+
+       account default : gmail
+
+5. Add these lines to ~/.mailrc, preserving any other settings already there:
+
+       set dot
+       set noaskcc
+
+6. Restrict access to the config files:
+
+       chmod 600 ~/.msmtprc ~/.mailrc ~/.emacs.d/gmail-msmtp-password.el
+
+For another account, change the username in the helper and both email addresses
+in ~/.msmtprc. The SMTP entry in ~/.authinfo.gpg must match that account.
+Do not paste the App Password into any of these files.
+
+--------------------------------------------------------------------------------
+8. OPTIONAL: READ GMAIL IN EMACS USING GNUS
+--------------------------------------------------------------------------------
+Sending does not automatically configure receiving. To enable Gmail reading in
+Emacs, add the following to ~/.emacs.d/init.el (merge it with any existing
+Gnus configuration instead of overwriting one):
+
+    (setq gnus-select-method
+          '(nnimap "gmail"
+                   (nnimap-address "imap.gmail.com")
+                   (nnimap-user "ajaydash@gmail.com")
+                   (nnimap-server-port 993)
+                   (nnimap-stream ssl)))
+
+Restart Emacs, press Alt+x, type gnus, and press Enter. When prompted, use your
+Gmail address and Google App Password. This is a separate IMAP entry from the
+SMTP entry; Emacs may offer to save it in the encrypted authinfo file.
+
+In the Gnus group list, press uppercase L to show all groups, including Inbox.
+Move to the desired group and press Enter. In the message list, select a message
+and press Enter to read it; press q to leave the message list. Gnus may update
+read/unread status on Gmail. If IMAP login fails, check Gmail's IMAP access and
+your Google account security settings.
